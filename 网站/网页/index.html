@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebSocket PCM 音频播放器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+
+  <!-- 配置Tailwind自定义颜色和字体 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3B82F6',
+            secondary: '#10B981',
+            danger: '#EF4444',
+            dark: '#1E293B',
+            light: '#F8FAFC'
+          },
+          fontFamily: {
+            inter: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      }
+    }
+  </script>
+  
+  <style type="text/css">
+    @keyframes pulse {
+      0%, 100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.5;
+      }
+    }
+    
+    .content-auto {
+      content-visibility: auto;
+    }
+    
+    .pulse-animation {
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    
+    .button-hover {
+      transition: all 0.3s ease;
+    }
+    
+    .button-hover:hover {
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+      transform: translateY(-2px);
+    }
+    
+    .card-effect {
+      background-color: white;
+      border-radius: 0.75rem;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+      transition: all 0.3s ease;
+    }
+    
+    .card-effect:hover {
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    }
+    
+    /* 黑暗模式样式 */
+    @media (prefers-color-scheme: dark) {
+      .card-effect {
+        background-color: #1E293B;
+      }
+    }
+    
+    /* 音频可视化样式 */
+    .visualizer-container {
+      height: 120px;
+      background: linear-gradient(to bottom, #f1f5f9, #e2e8f0);
+      border-radius: 0.5rem;
+      overflow: hidden;
+    }
+    
+    @media (prefers-color-scheme: dark) {
+      .visualizer-container {
+        background: linear-gradient(to bottom, #334155, #1e293b);
+      }
+    }
+    
+    .visualizer-bar {
+      background: linear-gradient(to top, #3b82f6, #60a5fa);
+      width: 100%;
+      transition: height 0.1s ease;
+    }
+    
+    .buffer-indicator {
+      height: 4px;
+      background-color: #e2e8f0;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    
+    @media (prefers-color-scheme: dark) {
+      .buffer-indicator {
+        background-color: #475569;
+      }
+    }
+    
+    .buffer-fill {
+      height: 100%;
+      background: linear-gradient(to right, #10b981, #34d399);
+      transition: width 0.3s ease;
+    }
+  </style>
+</head>
+<body class="font-inter bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-200 min-h-screen flex flex-col">
+  <header class="bg-primary text-white shadow-md">
+    <div class="container mx-auto px-4 py-6">
+      <h1 class="text-[clamp(1.5rem,3vw,2.5rem)] font-bold flex items-center">
+        <i class="fa fa-headphones mr-3"></i>WebSocket PCM 音频播放器
+      </h1>
+      <p class="text-blue-100 mt-1">播放来自WebSocket服务器的PCM音频流 交流群813876275</p>
+    </div>
+  </header>
+
+  <main class="flex-grow container mx-auto px-4 py-8">
+    <div class="max-w-2xl mx-auto">
+      <!-- 连接信息卡片 -->
+      <div class="card-effect p-6 mb-8">
+        <div class="flex flex-col md:flex-row gap-4 mb-6">
+          <div class="flex-1">
+            <label for="serverUrl" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">服务器地址</label>
+            <div class="flex">
+              <input 
+                type="text" 
+                id="serverUrl" 
+                value="ws://localhost:0000" 
+                class="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-l-lg focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-800 outline-none transition-all"
+              >
+              <button 
+                id="connectBtn" 
+                class="bg-primary hover:bg-blue-600 text-white px-6 py-2 rounded-r-lg button-hover font-medium"
+              >
+                <i class="fa fa-connectdevelop mr-1"></i>连接
+              </button>
+            </div>
+          </div>
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <div class="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+            <p class="text-sm text-gray-500 dark:text-gray-400">采样率</p>
+            <p class="font-medium" id="showSampleRate">48000 Hz</p>
+          </div>
+          <div class="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+            <p class="text-sm text-gray-500 dark:text-gray-400">位深度</p>
+            <p class="font-medium" id="showBitRate">32 位</p>
+          </div>
+          <div class="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
+            <p class="text-sm text-gray-500 dark:text-gray-400">声道</p>
+            <p class="font-medium" id="showSoundChannel">双声道</p>
+          </div>
+        </div>
+        
+        <!-- 缓冲区指示器 -->
+        <div class="mb-4">
+          <div class="flex justify-between text-sm text-gray-600 dark:text-gray-400 mb-1">
+            <span>缓冲区</span>
+            <span id="bufferPercentage">0%</span>
+          </div>
+          <div class="buffer-indicator">
+            <div id="bufferFill" class="buffer-fill" style="width: 0%"></div>
+          </div>
+        </div>
+        
+        <div class="flex items-center justify-between">
+          <div class="flex items-center">
+            <span id="connectionStatus" class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300">
+              <span class="w-2 h-2 bg-yellow-500 rounded-full mr-2"></span>
+              未连接
+            </span>
+          </div>
+          
+          <button 
+            id="playBtn" 
+            class="bg-secondary hover:bg-green-600 text-white px-6 py-2 rounded-lg button-hover font-medium disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none disabled:hover:-translate-y-0"
+            disabled
+          >
+            <i class="fa fa-play mr-1"></i>播放
+          </button>
+        </div>
+      </div>
+      
+      <!-- 音频可视化 -->
+      <div class="card-effect p-6 mb-8">
+        <h2 class="text-xl font-semibold mb-4 flex items-center">
+          <i class="fa fa-bar-chart mr-2 text-primary"></i>音频可视化
+        </h2>
+        <div class="visualizer-container flex items-end justify-center gap-1 p-4" id="audioVisualizer">
+          <!-- 可视化柱状图将通过JS动态生成 -->
+        </div>
+      </div>
+      
+      <!-- 音频状态卡片 -->
+      <div class="card-effect p-6">
+        <h2 class="text-xl font-semibold mb-4 flex items-center">
+          <i class="fa fa-info-circle mr-2 text-primary"></i>播放状态
+        </h2>
+        
+        <div id="statusLog" class="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 h-40 overflow-y-auto text-sm">
+          <p class="text-gray-500 dark:text-gray-400 italic">等待连接...</p>
+        </div>
+        
+      </div>
+    </div>
+  </main>
+
+  <footer class="bg-gray-800 text-gray-300 py-6">
+    <div class="container mx-auto px-4 text-center">
+      <p>WebSocket PCM 音频播放器</p>
+    </div>
+  </footer>
+
+  <script src="./js/script.js"></script>
+</body>
+</html>
